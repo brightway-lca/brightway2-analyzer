@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bw2analyzer"
+dynamic = ["version"]
+description = "Tools for analyzing life-cycle assessment calculations"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "BSD-3-Clause"
+license-files = ["LICENSE.txt"]
+authors = [
+    { name = "Chris Mutel", email = "cmutel@gmail.com" },
+]
+dependencies = [
+    "bw2calc",
+    "bw2data",
+    "matplotlib",
+    "numpy",
+    "pandas",
+    "requests",
+    "scipy",
+    "stats_arrays",
+    "tabulate",
+    "tqdm",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS :: MacOS X",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+
+[project.urls]
+Homepage = "https://github.com/brightway-lca/brightway2-analyzer"
+
+[tool.setuptools]
+packages = ["bw2analyzer"]
+
+[tool.setuptools.dynamic]
+version = { attr = "bw2analyzer.version.version" }

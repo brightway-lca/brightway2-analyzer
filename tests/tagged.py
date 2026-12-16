@@ -1057,3 +1057,74 @@ def test_get_multi_cum_impact(tagged_fixture):
         }
     ]
     assert cum_graph == expected
+
+
+@bw2test
+def test_traverse_tagged_databases_matches_lca_score():
+    from bw2calc import LCA
+
+    Database("biosphere").write(
+        {("biosphere", "co2"): {"name": "co2", "type": "emission"}}
+    )
+    Database("background").write(
+        {
+            ("background", "electricity"): {
+                "exchanges": [
+                    {
+                        "input": ("background", "electricity"),
+                        "amount": 1,
+                        "type": "production",
+                    },
+                    {"input": ("biosphere", "co2"), "amount": 1, "type": "biosphere"},
+                ],
+            },
+        }
+    )
+    Database("foreground").write(
+        {
+            ("foreground", "part"): {
+                "tag": "A",
+                "exchanges": [
+                    {
+                        "input": ("foreground", "part"),
+                        "amount": 1,
+                        "type": "production",
+                    },
+                    # Two exchanges from the same provider
+                    {
+                        "input": ("background", "electricity"),
+                        "amount": 2,
+                        "type": "technosphere",
+                        "comment": "machining",
+                    },
+                    {
+                        "input": ("background", "electricity"),
+                        "amount": 3,
+                        "type": "technosphere",
+                        "comment": "heat treatment",
+                    },
+                    {"input": ("biosphere", "co2"), "amount": 7, "type": "biosphere"},
+                ],
+            },
+        }
+    )
+    method = Method(("test method",))
+    method.register()
+    method.write([(("biosphere", "co2"), 1)])
+
+    lca = LCA({get_activity(("foreground", "part")): 1}, ("test method",))
+    lca.lci()
+    lca.lcia()
+    assert lca.score == pytest.approx(12)
+
+    scores, graph = traverse_tagged_databases(
+        {("foreground", "part"): 1}, ("test method",)
+    )
+    assert scores == pytest.approx({"A": 12})
+    assert graph[0]["impact"] == pytest.approx(5)
+    assert graph[0]["biosphere"][0]["impact"] == pytest.approx(7)
+
+    scores, graph = multi_traverse_tagged_databases(
+        {("foreground", "part"): 1}, [("test method",)]
+    )
+    assert scores["A"] == pytest.approx([12])

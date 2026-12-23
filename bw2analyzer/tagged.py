@@ -2,7 +2,36 @@ from collections import defaultdict
 from warnings import warn
 
 from bw2calc import LCA
-from bw2data import Method, get_activity, Database
+from bw2data import Method, config, get_activity, Database
+
+
+def characterization_dict(method):
+    """Return the characterization factors of ``method`` as ``{flow id: CF}``.
+
+    ``Method.load()`` can return flows as ids (``bw2data`` 4.8 stores them as ids) or as
+    ``(database, code)`` keys, so both are converted to ids. Only site-generic factors are
+    kept, as in the characterization matrix of a normal ``LCA``.
+    """
+    cfs = {}
+    for row in Method(method).load():
+        if len(row) > 2:
+            location = row[2]
+            if isinstance(location, (tuple, list)):
+                location = location[1]
+            if location not in (None, config.global_location):
+                continue
+        flow, cf = row[0], row[1]
+        if isinstance(cf, dict):
+            cf = cf["amount"]
+        cfs[flow if isinstance(flow, int) else get_activity(flow).id] = cf
+    return cfs
+
+
+def _get_cf(method_dict, flow):
+    """Look up the CF of ``flow`` in ``method_dict``, keyed by flow id or by flow key."""
+    if flow.id in method_dict:
+        return method_dict[flow.id]
+    return method_dict.get(flow.key, 0)
 
 
 def traverse_tagged_databases(
@@ -70,7 +99,7 @@ def traverse_tagged_databases(
     lca.lci()
     lca.lcia()
 
-    method_dict = {o[0]: o[1] for o in Method(method).load()}
+    method_dict = characterization_dict(method)
 
     graph = [
         recurse_tagged_database(
@@ -118,7 +147,7 @@ def recurse_tagged_database(
 
         * ``activity``: Activity tuple or object
         * ``amount``: float
-        * ``method_dict``: Dictionary of biosphere flow tuples to CFs, e.g. ``{("biosphere", "foo"): 3}``
+        * ``method_dict``: Dictionary of biosphere flow ids (or keys) to CFs, e.g. ``{1234: 3}``. See ``characterization_dict``.
         * ``lca``: An ``LCA`` object that is already initialized, i.e. has already calculated LCI and LCIA with same method as in ``method_dict``
         * ``label``: string
         * ``default_tag``: string
@@ -175,11 +204,11 @@ Consider using `GraphTraversalLCA` from `bw2calc` instead."""
 
     inside = [exc for exc in inputs if exc.input["database"] in fg_databases]
 
-    outside = {
-        exc.input.id: exc["amount"] / scale * amount
-        for exc in inputs
-        if exc["input"][0] not in fg_databases
-    }
+    # Sum the amounts, as an activity can have several exchanges from the same provider
+    outside = defaultdict(float)
+    for exc in inputs:
+        if exc["input"][0] not in fg_databases:
+            outside[exc.input.id] += exc["amount"] / scale * amount
 
     if outside:
         lca.redo_lcia(outside)
@@ -200,7 +229,7 @@ Consider using `GraphTraversalLCA` from `bw2calc` instead."""
                 "impact": exc["amount"]
                 / scale
                 * amount
-                * method_dict.get(exc["input"], 0),
+                * _get_cf(method_dict, exc.input),
                 "tag": exc.get(label) or activity.get(label) or default_tag,
                 "secondary_tags": [
                     exc.get(t[0]) or activity.get(t[0]) or t[1] for t in secondary_tags
@@ -252,7 +281,7 @@ def multi_traverse_tagged_databases(
     lca.lci()  # factorize=True)
     lca.lcia()
 
-    method_dicts = [{o[0]: o[1] for o in Method(method).load()} for method in methods]
+    method_dicts = [characterization_dict(method) for method in methods]
 
     graph = [
         multi_recurse_tagged_database(
@@ -315,7 +344,7 @@ def multi_recurse_tagged_database(
         * ``activity``: Activity tuple or object
         * ``amount``: float
         * ``methods``: list of LCA methods (tuples)
-        * ``method_dicts``: list of dictionaries of biosphere flow tuples to CFs, e.g. ``{("biosphere", "foo"): 3}`` corresponding to methods in ``methods``
+        * ``method_dicts``: list of dictionaries of biosphere flow ids (or keys) to CFs, e.g. ``{1234: 3}``, corresponding to methods in ``methods``
         * ``lca``: An ``LCA`` object that is already initialized, i.e. has already calculated LCI
         * ``label``: string
         * ``default_tag``: string
@@ -347,11 +376,11 @@ def multi_recurse_tagged_database(
 
     inputs = list(activity.technosphere())
     inside = [exc for exc in inputs if exc.input["database"] == activity["database"]]
-    outside = {
-        exc.input.id: exc["amount"] * amount
-        for exc in inputs
-        if exc["input"][0] != activity["database"]
-    }
+    # Sum the amounts, as an activity can have several exchanges from the same provider
+    outside = defaultdict(float)
+    for exc in inputs:
+        if exc["input"][0] != activity["database"]:
+            outside[exc.input.id] += exc["amount"] * amount
 
     if outside:
         outside_scores = []
@@ -373,7 +402,7 @@ def multi_recurse_tagged_database(
                 "activity": exc.input,
                 "amount": exc["amount"] * amount,
                 "impact": [
-                    exc["amount"] * amount * method_dict.get(exc["input"], 0)
+                    exc["amount"] * amount * _get_cf(method_dict, exc.input)
                     for method_dict in method_dicts
                 ],
                 "tag": exc.get(label) or activity.get(label) or default_tag,
